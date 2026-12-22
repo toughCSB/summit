@@ -16,6 +16,11 @@ chmod +x "${AGENTS_TARGET}/scripts/summit_ctl.py" "${AGENTS_TARGET}/scripts/test
 rm -rf "${CLAUDE_TARGET}"
 ln -s "../../.agents/skills/summit" "${CLAUDE_TARGET}"
 
+if [ -d "${HOME}/.grok/skills" ]; then
+  rm -rf "${HOME}/.grok/skills/summit"
+  ln -s "../../.agents/skills/summit" "${HOME}/.grok/skills/summit"
+fi
+
 python3 -B -m unittest discover -s "${AGENTS_TARGET}/scripts" -p "test_*.py" -v
 
 echo ""

@@ -2,7 +2,7 @@
 name: summit
 description: >-
   Orchestrate a double-blind multi-round consensus summit across Gemini 4 Carbon (High),
-  Claude Opus 5.5 (Max), and Codex GPT-6.3-Astra (Max) for planning and high-risk
+  Claude Opus 5.6 (Max), and Codex GPT-6.3-Astra (Max) for planning and high-risk
   completion sign-off, paired with post-approval worker execution (Priority 1: AGY
   Gemini 4 Neon, Priority 2: Codex Sol) while the current host acts as Neutral Chair.
   Use when the user invokes /summit or $summit, says "서밋 돌려줘", "정상회담으로 결론내줘",
@@ -18,7 +18,7 @@ Run a **host-agnostic, double-blind consensus summit (정상회담)** across thr
 | Role | Seat / Priority | Model & Reasoning Effort | CLI & Isolation Mode |
 |---|---|---|---|
 | **Summit Seat** | `carbon` | **Gemini 4 Carbon (`high`)** | `agy --model gemini-4-carbon-high --effort high --mode plan` |
-| **Summit Seat** | `opus` | **Claude Opus 5.5 (`max`)** | `claude --session-id <uuid> --model opus[1m] --effort max --permission-mode plan` |
+| **Summit Seat** | `opus` | **Claude Opus 5.6 (`max`)** | `claude --session-id <uuid> --model claude-opus-5-6[1m] --effort max --permission-mode plan` |
 | **Summit Seat** | `astra` | **Codex GPT-6.3-Astra (`max`)** | `codex --no-daemon --disable hooks -m gpt-6.3-astra -c model_reasoning_effort="max" -s read-only -a never -c check_for_update_on_startup=false` |
 | **Worker 1순위** | `W1` *(post-approval)* | **AGY Gemini 4 Neon (`medium` default / `high` complex / `xhigh` retry cap)** | `agy --model gemini-4-neon-<tier> --effort <tier> --mode accept-edits` |
 | **Worker 2순위** | `W2` *(fallback / 2nd slot)* | **Codex Sol `gpt-6.2-sol` (`medium` default / `high` complex / `xhigh` retry cap)** | `codex --no-daemon --disable hooks -m gpt-6.2-sol -c 'model_reasoning_effort="<tier>"' -s workspace-write -a on-request -c check_for_update_on_startup=false` |

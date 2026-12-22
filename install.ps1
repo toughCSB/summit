@@ -5,6 +5,9 @@ $Targets = @(
     (Join-Path $HOME ".agents\skills\summit"),
     (Join-Path $HOME ".claude\skills\summit")
 )
+if (Test-Path (Join-Path $HOME ".grok\skills")) {
+    $Targets += (Join-Path $HOME ".grok\skills\summit")
+}
 
 foreach ($Target in $Targets) {
     if (Test-Path $Target) {

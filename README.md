@@ -6,7 +6,7 @@
 
 [한국어](README.md)　·　[English](README.en.md)　｜　[**인터랙티브 HTML 다이어그램 열기**](https://toughcsb.github.io/summit/)　·　[HTML 원본](docs/index.html)　·　[설치하기](#설치하기)
 
-**Gemini 4 Carbon (High)** × **Claude Opus 5.5 (Max)** × **Codex GPT-6.3-Astra (Max)**  
+**Gemini 4 Carbon (High)** × **Claude Opus 5.6 (Max)** × **Codex GPT-6.3-Astra (Max)**<br />
 + Post-Approval Workers: **1순위 AGY Neon** → **2순위 Codex Sol**
 
 </div>
@@ -22,7 +22,7 @@
 중요한 아키텍처나 까다로운 기능을 구현할 때 여러 플래그십 모델에 같은 질문을 일일이 복사·붙여넣기해 비교하던 수동 오케스트레이션을 **단 한 줄의 명령어**로 자동화한 공용 에이전트 스킬입니다.
 
 1. **어디서 부르든 똑같이 객관적입니다 (Host-Agnostic Neutral Chair)**  
-   `AGY(Neon/Carbon)`, `Claude Code`, `Codex`, `OMO`, `Grok` 중 어느 창에서 호출하든 **부른 창은 '중립 의장(진행자)'만 맡고** 토론 석에 직접 앉지 않습니다. 세 플래그십 모델(`Carbon High` · `Opus 5.5 Max` · `Astra 6.3 Max`)이 토씨 하나 다르지 않은 동일한 브리프를 받고 실제 코드베이스를 직접 읽어 독립 설계안을 냅니다.
+   `AGY(Neon/Carbon)`, `Claude Code`, `Codex`, `OMO`, `Grok` 중 어느 창에서 호출하든 **부른 창은 '중립 의장(진행자)'만 맡고** 토론 석에 직접 앉지 않습니다. 세 플래그십 모델(`Carbon High` · `Opus 5.6 Max` · `Astra 6.3 Max`)이 토씨 하나 다르지 않은 동일한 브리프를 받고 실제 코드베이스를 직접 읽어 독립 설계안을 냅니다.
 2. **이름표를 떼고 실력으로만 합의합니다 (True Double-Blind)**  
    2라운드에서는 모델명·벤더명(한글 조사 포함)을 지우고 `안 A · 안 B · 안 C`의 제시 순서까지 순환 배치(`ABC / BCA / CAB`)하여 자기방어와 위치 편향을 동시에 차단합니다. 기본 골격(`PRIMARY_BASE`)이 갈리면 자기 점수를 뺀 제3자 평가 기준으로 단일 문안을 만들어 `3/3` 찬반 비준을 거칩니다.
 3. **설계는 최고 지능으로, 코딩은 빠르고 경제적인 전담 워커로 나눕니다**  
@@ -82,7 +82,7 @@
 - Python **3.10+** (외부 pip 패키지 의존성 **0개** — 표준 라이브러리만 사용)
 - 3대 플래그십 CLI 로그인 완료:
   - **Google Antigravity CLI (`agy`)** — `gemini-4-carbon-high` 및 `gemini-4-neon-*`
-  - **Claude Code (`claude`)** — `opus[1m]`
+  - **Claude Code (`claude`)** — `claude-opus-5-6[1m]`
   - **OpenAI Codex CLI (`codex`)** — `gpt-6.3-astra` 및 `gpt-6.2-sol`
 - *(권장)* [**Herdr Desktop**](https://herdr.dev) (`herdr-app`, `hc`) — 백그라운드 3열 실시간 보드룸 탭(`focus: false`) 및 보이는 워커 TUI 구동 지원. Herdr 밖 일반 터미널에서는 자동으로 비대화형 CLI 모드로 폴백합니다.
 

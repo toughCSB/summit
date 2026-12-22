@@ -16,7 +16,7 @@ This protocol combines five multi-LLM consensus and execution mechanisms hardene
 
 - **Isolated Parallel Fan-Out & Sealed Double-Blind Review (`karpathy/llm-council`)**: Eliminates early anchoring by generating Round 1 proposals independently from a byte-identical Neutral Case Brief, scrubbing brand/model/CLI fingerprints (including Korean-particle suffixes while preserving file paths), permuting labels via a private `blind_salt`, and sealing `reveal_map` until `close`.
 - **Cyclic Position Balancing (`ABC / BCA / CAB`) & Self-Excluded Peer Ranking**: Each reviewer receives `안 A / 안 B / 안 C` in a cyclic presentation order (`carbon`: `A→B→C`, `opus`: `B→C→A`, `astra`: `C→A→B`) while label IDs remain fixed, and `summit_ctl.py` computes third-party pairwise comparisons excluding each seat's self-score.
-- **Heterogeneous Model Families & Evidence-Weighted Persuasion (`ReConcile`, ACL 2024; `Multi-Agent Debate`, Du et al., ICML 2024)**: Pairs three distinct frontier architectures (**Gemini 4 Carbon High**, **Claude Opus 5.5 Max**, **Codex GPT-6.3-Astra Max**) with mandatory pre-mortems and explicit `[사실]` vs `[추정/미확인]` citations.
+- **Heterogeneous Model Families & Evidence-Weighted Persuasion (`ReConcile`, ACL 2024; `Multi-Agent Debate`, Du et al., ICML 2024)**: Pairs three distinct frontier architectures (**Gemini 4 Carbon High**, **Claude Opus 5.6 Max**, **Codex GPT-6.3-Astra Max**) with mandatory pre-mortems and explicit `[사실]` vs `[추정/미확인]` citations.
 - **Anti-False-Consensus Single-Text Ratification**: Round 2 counts as immediate unanimity only when all three seats cast clean `AGREE` (`BLOCKING_ISSUES: NONE`) **and** converge on the same `PRIMARY_BASE`; otherwise Stage 3 puts one concrete synthesized text to a binding `3/3` up/down ratification vote.
 - **Asymmetric Planner–Worker Effort Allocation (Architect/Editor & Orchestrator-Workers)**: Concentrates `High/Max` reasoning in the 3-flagship Planning/Exit Summit while delegating bounded implementation to visible interactive workers (**1순위 `AGY Gemini 4 Neon`**, **2순위 `Codex gpt-6.2-sol`**) at `medium` default (`high` complex, `xhigh` retry cap) behind mandatory deterministic host gates.
 
@@ -155,7 +155,7 @@ Deliver in concise Korean (or the user's configured language and honorific in gl
 | 모델 (추론 강도) | 1라운드 초기 시각 (`안 X`) | 2~3라운드 수렴 및 결정적 기여 |
 |---|---|---|
 | **Gemini 4 Carbon (High)** | ... | (채택된 통찰 / 수용·수정한 지점 → `AGREE`) |
-| **Claude Opus 5.5 (Max)** | ... | (채택된 통찰 / 수용·수정한 지점 → `AGREE`) |
+| **Claude Opus 5.6 (Max)** | ... | (채택된 통찰 / 수용·수정한 지점 → `AGREE`) |
 | **Codex GPT-6.3-Astra (Max)** | ... | (채택된 통찰 / 수용·수정한 지점 → `AGREE`) |
 
 - **교차 검증으로 걸러낸 함정(기각 항목)**: (단일 모델이었다면 놓쳤을 오류·과잉 설계 1~3개)

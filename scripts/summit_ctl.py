@@ -2,7 +2,7 @@
 """Deterministic controller for the 3-seat Flagship Summit skill (`/summit`).
 
 Hardened via 3-flagship self-audit consensus (Gemini 4 Carbon High +
-Claude Opus 5.5 Max + Codex GPT-6.3-Astra Max):
+Claude Opus 5.6 Max + Codex GPT-6.3-Astra Max):
 1. Visible 3-column Herdr Summit Boardroom tab (`focus: false`, restores focus
    only if Summit tab stole it) running interactive TUIs in read-only/plan mode.
 2. Strict native JSONL turn boundary parsing (`tool_result` immune, dual AGY
@@ -37,7 +37,7 @@ SEAT_ORDER = ("carbon", "opus", "astra")
 
 SEAT_LABELS = {
     "carbon": "Gemini 4 Carbon (High)",
-    "opus": "Claude Opus 5.5 (Max)",
+    "opus": "Claude Opus 5.6 (Max)",
     "astra": "Codex GPT-6.3-Astra (Max)",
 }
 
@@ -75,7 +75,7 @@ BRAND_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(
             _LB
-            + r"(?:Claude\s+Code|Claude\s+Opus(?:\s*5(?:\.5)?)?|Claude\s+Sonnet(?:\s*5(?:\.5)?)?|Opus\s*5\.5|opus\[1m\]|Anthropic\s+Claude)"
+            + r"(?:Claude\s+Code|Claude\s+Opus(?:\s*5(?:\.\d+)?)?|Claude\s+Sonnet(?:\s*5(?:\.\d+)?)?|Opus\s*5(?:\.\d+)?|claude-opus-5-\d+(?:\[1m\])?|opus\[1m\]|Anthropic\s+Claude)"
             + _TIER_SUFFIX
             + _RB,
             re.I,
@@ -111,7 +111,7 @@ def build_seat_argv(seat: str, opus_session_id: str) -> list[str]:
             "--session-id",
             opus_session_id,
             "--model",
-            "opus[1m]",
+            "claude-opus-5-6[1m]",
             "--effort",
             "max",
             "--permission-mode",
@@ -809,7 +809,7 @@ def drive_seat_standalone(seat: str, state: dict[str, Any], prompt: str, round_n
         cl_projects = Path.home() / ".claude" / "projects"
         has_session = cl_projects.exists() and any(cl_projects.rglob(f"{state['opus_session_id']}.jsonl"))
         flag = ["--resume", state["opus_session_id"]] if has_session else ["--session-id", state["opus_session_id"]]
-        argv = ["claude", *flag, "--model", "opus[1m]", "--effort", "max", "--permission-mode", "plan", "-p"]
+        argv = ["claude", *flag, "--model", "claude-opus-5-6[1m]", "--effort", "max", "--permission-mode", "plan", "-p"]
     elif seat == "astra":
         argv = ["codex", "exec", "--disable", "hooks", "-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="max"', "-s", "read-only", "-C", cwd, "-"]
     else:

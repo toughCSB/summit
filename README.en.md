@@ -6,7 +6,7 @@
 
 [한국어](README.md)　·　[English](README.en.md)　｜　[**Interactive HTML Diagram**](https://toughcsb.github.io/summit/)　·　[HTML Source](docs/index.html)　·　[Quick Install](#quick-install)
 
-**Gemini 4 Carbon (High)** × **Claude Opus 5.5 (Max)** × **Codex GPT-6.3-Astra (Max)**  
+**Gemini 4 Carbon (High)** × **Claude Opus 5.6 (Max)** × **Codex GPT-6.3-Astra (Max)**<br />
 + Post-Approval Workers: **Priority 1: AGY Neon** → **Priority 2: Codex Sol**
 
 </div>

@@ -23,7 +23,7 @@ class SummitCtlUnitTests(unittest.TestCase):
         self.assertEqual(carbon, ["agy", "--model", "gemini-4-carbon-high", "--effort", "high", "--mode", "plan"])
 
         opus = ctl.build_seat_argv("opus", sid)
-        self.assertIn("opus[1m]", opus)
+        self.assertIn("claude-opus-5-6[1m]", opus)
         self.assertEqual(opus[opus.index("--effort") + 1], "max")
         self.assertEqual(opus[opus.index("--permission-mode") + 1], "plan")
 
@@ -137,12 +137,12 @@ CONFIDENCE: 9 — 단일 노드 기준
         cid = "12345678-1234-1234-1234-123456789abc"
         raw = (
             f"[SUMMIT_CASE_ID: {cid} | ROUND: 1]\n"
-            "Carbon이 제안하고 Opus 5.5(Max)는 검토했으며 GPT-6.3-Astra를 통해 AGY에서 검증함.\n"
+            "Carbon이 제안하고 Opus 5.6(Max) 및 claude-opus-5-6[1m]는 검토했으며 GPT-6.3-Astra를 통해 AGY에서 검증함.\n"
             'Unclosed marker quote "[SUMMIT_CASE_ID:" should NEVER eat lines up to array[0]!\n'
             "경로 보존: runtime/codex-launcher.cjs, .gemini/config/settings.json, plugins/claude-md/SKILL.md"
         )
         cleaned = ctl.sanitize_for_blind_review(raw)
-        for leaked in ("Carbon", "Opus", "Astra", "AGY", cid):
+        for leaked in ("Carbon", "Opus", "claude-opus-5-6", "Astra", "AGY", cid):
             self.assertNotIn(leaked, cleaned)
         # Unclosed quote line and array[0] must survive intact
         self.assertIn("array[0]!", cleaned)
@@ -323,6 +323,7 @@ CONFIDENCE: 9 — 단일 노드 기준
             res = ctl.drive_seat_standalone("opus", fresh_state, "Exit Summit check", 3, 30.0)
         self.assertTrue(res["ok"])
         self.assertIn("--session-id", captured_argv)
+        self.assertIn("claude-opus-5-6[1m]", captured_argv)
         self.assertNotIn("--resume", captured_argv)
 
         # 3) Active Herdr window tab.new failure must raise instead of silently hiding workers in `hc run --bg`
