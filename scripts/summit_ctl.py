@@ -33,6 +33,11 @@ import time
 import uuid
 from typing import Any
 
+try:
+    import tomllib  # Python 3.11+
+except ImportError:  # pragma: no cover
+    tomllib = None  # type: ignore[assignment]
+
 SEAT_ORDER = ("carbon", "opus", "astra")
 
 SEAT_LABELS = {
@@ -116,6 +121,7 @@ def build_seat_argv(seat: str, opus_session_id: str) -> list[str]:
             "max",
             "--permission-mode",
             "plan",
+            "--strict-mcp-config",
         ]
     if seat == "astra":
         return [
@@ -253,6 +259,388 @@ def hc_read(addr: str, lines: int = 3000) -> str:
     return res.stdout if res.returncode == 0 else ""
 
 
+def _norm_cmp_path(raw: str, platform_name: str) -> str:
+    p = (raw or "").strip()
+    if not p:
+        return ""
+    if platform_name == "nt":
+        if p.startswith(("\\\\?\\UNC\\", "//?/UNC/")):
+            p = "\\\\" + p[8:]
+        elif p.startswith(("\\\\?\\", "//?/")):
+            p = p[4:]
+        p = p.replace("/", "\\").rstrip("\\")
+        if re.match(r"^[A-Za-z]:$", p):
+            p += "\\"
+        return p.lower()
+    p = p.rstrip("/")
+    return p or "/"
+
+
+def _is_subpath(child_cmp: str, parent_cmp: str, platform_name: str) -> bool:
+    sep = "\\" if platform_name == "nt" else "/"
+    if not child_cmp or not parent_cmp:
+        return False
+    if child_cmp == parent_cmp:
+        return True
+    prefix = parent_cmp if parent_cmp.endswith(sep) else (parent_cmp + sep)
+    return child_cmp.startswith(prefix)
+
+
+def _is_filesystem_root(cmp_path: str, platform_name: str) -> bool:
+    if not cmp_path:
+        return True
+    if platform_name == "nt":
+        if re.match(r"^[a-z]:\\?$", cmp_path):
+            return True
+        if cmp_path.startswith("\\\\"):
+            parts = [seg for seg in cmp_path.lstrip("\\").split("\\") if seg]
+            return len(parts) <= 2
+        return False
+    return cmp_path == "/"
+
+
+def _blocked_trust_prefixes(home_dir: Path, env: dict[str, str], platform_name: str) -> list[str]:
+    sep = "\\" if platform_name == "nt" else "/"
+    home_str = str(home_dir)
+    home_cmp = _norm_cmp_path(home_str, platform_name)
+    always_blocked_raw = [
+        f"{home_str}{sep}Downloads",
+        f"{home_str}{sep}Desktop",
+    ]
+    if platform_name == "nt":
+        always_blocked_raw.append(f"{home_str}\\AppData\\Local\\Temp")
+
+    external_temp_and_sys_raw = [
+        env.get("TMPDIR", ""),
+        env.get("TEMP", ""),
+        env.get("TMP", ""),
+    ]
+    if platform_name == "nt":
+        external_temp_and_sys_raw.extend(
+            [
+                r"C:\Windows",
+                r"C:\Program Files",
+                r"C:\Program Files (x86)",
+            ]
+        )
+    else:
+        external_temp_and_sys_raw.extend(
+            [
+                "/tmp",
+                "/private/tmp",
+                "/var/folders",
+                "/private/var/folders",
+                "/System",
+                "/usr",
+                "/etc",
+            ]
+        )
+
+    out: list[str] = []
+    for item in always_blocked_raw:
+        norm = _norm_cmp_path(item, platform_name)
+        if norm and not _is_filesystem_root(norm, platform_name):
+            out.append(norm)
+    for item in external_temp_and_sys_raw:
+        if not item:
+            continue
+        norm = _norm_cmp_path(item, platform_name)
+        if not norm or _is_filesystem_root(norm, platform_name):
+            continue
+        # Do not block all of $HOME if $HOME itself resides inside a temp mount (e.g. isolated test sandboxes)
+        if home_cmp and _is_subpath(home_cmp, norm, platform_name):
+            continue
+        out.append(norm)
+    return out
+
+
+def _parse_codex_trusted_projects(cfg_text: str) -> set[str]:
+    trusted: set[str] = set()
+    if not cfg_text.strip():
+        return trusted
+    if tomllib is not None:
+        try:
+            data = tomllib.loads(cfg_text)
+            projects = data.get("projects")
+            if isinstance(projects, dict):
+                for k, v in projects.items():
+                    if isinstance(v, dict) and v.get("trust_level") == "trusted":
+                        trusted.add(str(k))
+            return trusted
+        except Exception:
+            pass
+    # Fallback line parser if Python < 3.11 without tomllib
+    cur_proj: str | None = None
+    for line in cfg_text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            m = re.match(r'^\[projects\.(?:"((?:\\.|[^"\\])*)"|\'([^\']*)\')\]$', s)
+            if m:
+                cur_proj = (m.group(1).replace('\\"', '"').replace("\\\\", "\\") if m.group(1) is not None else m.group(2))
+            else:
+                cur_proj = None
+        elif cur_proj is not None and re.match(r'^trust_level\s*=\s*["\']trusted["\']\s*$', s):
+            trusted.add(cur_proj)
+    return trusted
+
+
+def _win_clean_path(raw: str) -> str:
+    p = raw.strip()
+    if p.startswith(("\\\\?\\UNC\\", "//?/UNC/")):
+        p = "\\\\" + p[8:]
+    elif p.startswith(("\\\\?\\", "//?/")):
+        p = p[4:]
+    p = p.replace("/", "\\")
+    if len(p) > 3:
+        p = p.rstrip("\\")
+    return p
+
+
+def _claude_keys_for_dir(target_dir: str, abspath_dir: str, platform_name: str) -> list[str]:
+    keys: list[str] = []
+    if platform_name == "nt":
+        for candidate in (target_dir, abspath_dir):
+            clean = _win_clean_path(candidate).replace("\\", "/")
+            if not clean:
+                continue
+            if re.match(r"^[A-Za-z]:/", clean):
+                upper_variant = clean[0].upper() + clean[1:]
+                lower_variant = clean[0].lower() + clean[1:]
+                for v in (upper_variant, lower_variant):
+                    if v not in keys:
+                        keys.append(v)
+            elif clean not in keys:
+                keys.append(clean)
+    else:
+        for candidate in (target_dir, abspath_dir):
+            c = candidate.rstrip("/") or "/"
+            if c not in keys:
+                keys.append(c)
+    return keys
+
+
+def _codex_keys_for_dir(target_dir: str, abspath_dir: str, platform_name: str) -> list[str]:
+    keys: list[str] = []
+    if platform_name == "nt":
+        for candidate in (target_dir, abspath_dir):
+            clean = _win_clean_path(candidate)
+            if not clean:
+                continue
+            for v in (clean, clean.lower()):
+                if v not in keys:
+                    keys.append(v)
+    else:
+        for candidate in (target_dir, abspath_dir):
+            c = candidate.rstrip("/") or "/"
+            if c not in keys:
+                keys.append(c)
+    return keys
+
+
+def _format_codex_project_header(path_key: str, platform_name: str) -> str:
+    if platform_name == "nt" and "'" not in path_key:
+        return f"[projects.'{path_key}']"
+    escaped = path_key.replace("\\", "\\\\").replace('"', '\\"')
+    return f'[projects."{escaped}"]'
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        tmp.write_text(content, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def ensure_workspace_trust(
+    cwd: str,
+    *,
+    home: Path | None = None,
+    env: dict[str, str] | None = None,
+    platform_name: str | None = None,
+) -> dict[str, Any]:
+    """Pre-register Codex & Claude folder trust ONLY when `cwd` lies inside an owned trusted workspace root.
+
+    Never auto-trusts `$HOME` itself, filesystem roots, `Downloads`, `Desktop`, `Temp`/`/tmp`, or system paths.
+    """
+    plat = platform_name or os.name
+    env_map = dict(os.environ if env is None else env)
+    home_dir = Path(home) if home is not None else Path.home()
+    home_cmp = _norm_cmp_path(str(home_dir), plat)
+
+    if plat == os.name:
+        abs_cwd = os.path.abspath(cwd)
+        real_cwd = os.path.realpath(abs_cwd)
+    else:
+        abs_cwd = cwd
+        real_cwd = cwd
+
+    target_cmp = _norm_cmp_path(real_cwd, plat)
+    blocked_prefixes = _blocked_trust_prefixes(home_dir, env_map, plat)
+
+    if (
+        not target_cmp
+        or _is_filesystem_root(target_cmp, plat)
+        or target_cmp == home_cmp
+        or any(_is_subpath(target_cmp, bp, plat) for bp in blocked_prefixes)
+    ):
+        return {
+            "trusted": False,
+            "reason": "blocked_or_root_path",
+            "cwd": real_cwd,
+            "changed_claude": False,
+            "changed_codex": False,
+        }
+
+    claude_path = home_dir / ".claude.json"
+    codex_home = Path(env_map["CODEX_HOME"]) if env_map.get("CODEX_HOME") else (home_dir / ".codex")
+    codex_path = codex_home / "config.toml"
+
+    claude_doc: dict[str, Any] = {}
+    if claude_path.exists():
+        try:
+            loaded = json.loads(claude_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                claude_doc = loaded
+        except Exception:
+            claude_doc = {}
+
+    codex_text = ""
+    if codex_path.exists():
+        try:
+            codex_text = codex_path.read_text(encoding="utf-8")
+        except Exception:
+            codex_text = ""
+
+    existing_trusted_raw: set[str] = set()
+    cl_projects = claude_doc.get("projects")
+    if isinstance(cl_projects, dict):
+        for k, v in cl_projects.items():
+            if isinstance(v, dict) and v.get("hasTrustDialogAccepted") is True:
+                existing_trusted_raw.add(str(k))
+    existing_trusted_raw.update(_parse_codex_trusted_projects(codex_text))
+
+    valid_trusted_ancestors: set[str] = set()
+    for raw_tp in existing_trusted_raw:
+        tp_cmp = _norm_cmp_path(raw_tp, plat)
+        if (
+            not tp_cmp
+            or _is_filesystem_root(tp_cmp, plat)
+            or tp_cmp == home_cmp
+            or any(_is_subpath(tp_cmp, bp, plat) for bp in blocked_prefixes)
+        ):
+            continue
+        valid_trusted_ancestors.add(tp_cmp)
+        if plat == os.name and os.path.exists(raw_tp):
+            rp_cmp = _norm_cmp_path(os.path.realpath(raw_tp), plat)
+            if rp_cmp and rp_cmp != home_cmp and not _is_filesystem_root(rp_cmp, plat):
+                valid_trusted_ancestors.add(rp_cmp)
+
+    explicit_roots_raw = [seg.strip() for seg in env_map.get("SUMMIT_TRUSTED_ROOTS", "").split(os.pathsep) if seg.strip()]
+    explicit_roots_cmp = [
+        c
+        for c in (_norm_cmp_path(r, plat) for r in explicit_roots_raw)
+        if c and c != home_cmp and not _is_filesystem_root(c, plat)
+    ]
+
+    sep = "\\" if plat == "nt" else "/"
+    parent_cmp = target_cmp.rsplit(sep, 1)[0] if sep in target_cmp else ""
+    documents_cmp = _norm_cmp_path(f"{home_dir}{sep}Documents", plat)
+    sibling_count = 0
+    if (
+        parent_cmp
+        and not _is_filesystem_root(parent_cmp, plat)
+        and parent_cmp != home_cmp
+        and parent_cmp != documents_cmp
+        and not any(_is_subpath(parent_cmp, bp, plat) for bp in blocked_prefixes)
+    ):
+        for anc in valid_trusted_ancestors:
+            anc_parent = anc.rsplit(sep, 1)[0] if sep in anc else ""
+            if anc_parent == parent_cmp and anc != target_cmp:
+                sibling_count += 1
+
+    owned = (
+        any(_is_subpath(target_cmp, root_c, plat) for root_c in explicit_roots_cmp)
+        or any(_is_subpath(target_cmp, anc_c, plat) for anc_c in valid_trusted_ancestors)
+        or sibling_count >= 2
+    )
+    if not owned:
+        return {
+            "trusted": False,
+            "reason": "outside_trusted_workspaces",
+            "cwd": real_cwd,
+            "changed_claude": False,
+            "changed_codex": False,
+        }
+
+    # Include git top-level root when running inside a subdirectory of an owned repository
+    dir_pairs: list[tuple[str, str]] = [(real_cwd, abs_cwd)]
+    if plat == os.name and os.path.isdir(real_cwd) and shutil.which("git"):
+        git_res = run_cmd(["git", "-C", real_cwd, "rev-parse", "--show-toplevel"], timeout=2.5)
+        if git_res.returncode == 0 and git_res.stdout.strip():
+            git_top = git_res.stdout.strip()
+            git_real = os.path.realpath(git_top)
+            git_cmp = _norm_cmp_path(git_real, plat)
+            if (
+                git_cmp
+                and git_cmp != home_cmp
+                and not _is_filesystem_root(git_cmp, plat)
+                and not any(_is_subpath(git_cmp, bp, plat) for bp in blocked_prefixes)
+                and (git_real, git_top) not in dir_pairs
+            ):
+                dir_pairs.append((git_real, git_top))
+
+    # 1) Ensure Claude Code folder trust (`~/.claude.json`)
+    changed_claude = False
+    projects_obj = claude_doc.get("projects")
+    if not isinstance(projects_obj, dict):
+        projects_obj = {}
+    for r_dir, a_dir in dir_pairs:
+        for c_key in _claude_keys_for_dir(r_dir, a_dir, plat):
+            entry = projects_obj.get(c_key)
+            if not isinstance(entry, dict):
+                projects_obj[c_key] = {"hasTrustDialogAccepted": True}
+                changed_claude = True
+            elif entry.get("hasTrustDialogAccepted") is not True:
+                entry["hasTrustDialogAccepted"] = True
+                changed_claude = True
+    if changed_claude:
+        claude_doc["projects"] = projects_obj
+        _atomic_write_text(claude_path, json.dumps(claude_doc, ensure_ascii=False, indent=2) + "\n")
+
+    # 2) Ensure Codex CLI project trust (`~/.codex/config.toml`) without stripping comments
+    changed_codex = False
+    codex_trusted_now = _parse_codex_trusted_projects(codex_text)
+    append_blocks: list[str] = []
+    for r_dir, a_dir in dir_pairs:
+        for x_key in _codex_keys_for_dir(r_dir, a_dir, plat):
+            if x_key not in codex_trusted_now:
+                header = _format_codex_project_header(x_key, plat)
+                append_blocks.append(f'{header}\ntrust_level = "trusted"')
+                codex_trusted_now.add(x_key)
+    if append_blocks:
+        prefix = codex_text.rstrip()
+        next_codex = (prefix + "\n\n" if prefix else "") + "\n\n".join(append_blocks) + "\n"
+        if tomllib is not None:
+            tomllib.loads(next_codex)
+        _atomic_write_text(codex_path, next_codex)
+        changed_codex = True
+
+    return {
+        "trusted": True,
+        "reason": "owned_workspace",
+        "cwd": real_cwd,
+        "changed_claude": changed_claude,
+        "changed_codex": changed_codex,
+    }
+
+
 def wait_seat_ready(addr: str, timeout: float = 35.0) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     dismissed = False
@@ -263,11 +651,17 @@ def wait_seat_ready(addr: str, timeout: float = 35.0) -> dict[str, Any]:
         st = info.get("status") or {}
         if st.get("state") in ("idle", "done"):
             return {"ready": True, "address": addr, "status": st}
-        if not dismissed:
-            scr = hc_read(addr, lines=0)
-            if "Update available" in scr or "Review hooks" in scr:
-                run_cmd(["hc", "keys", addr, "esc"], timeout=4.0)
-                dismissed = True
+        scr = hc_read(addr, lines=0)
+        if "Trust this folder?" in scr or "New MCP server found" in scr:
+            return {
+                "ready": False,
+                "address": addr,
+                "status": st,
+                "error": "blocked on interactive folder/MCP trust prompt (run summit_ctl.py ensure-trust or trust workspace root)",
+            }
+        if not dismissed and ("Update available" in scr or "Review hooks" in scr):
+            run_cmd(["hc", "keys", addr, "esc"], timeout=4.0)
+            dismissed = True
         time.sleep(0.5)
     return {"ready": False, "address": addr, "status": hc_get(addr).get("status"), "error": "startup timeout"}
 
@@ -282,6 +676,7 @@ def cleanup_resources(tab_id: str | None, seats: dict[str, str]) -> None:
 
 def cmd_open(args: argparse.Namespace) -> dict[str, Any]:
     cwd = os.path.abspath(args.cwd or os.getcwd())
+    trust_info = ensure_workspace_trust(cwd)
     case_id = str(uuid.uuid4())
     blind_salt = str(uuid.uuid4())
     opus_sid = str(uuid.uuid4())
@@ -300,6 +695,7 @@ def cmd_open(args: argparse.Namespace) -> dict[str, Any]:
             "blind_salt": blind_salt,
             "opus_session_id": opus_sid,
             "cwd": cwd,
+            "trust": trust_info,
             "spawned_at": spawned_at,
             "tab": None,
             "seats": {},
@@ -413,6 +809,7 @@ def cmd_open(args: argparse.Namespace) -> dict[str, Any]:
         "blind_salt": blind_salt,
         "opus_session_id": opus_sid,
         "cwd": cwd,
+        "trust": trust_info,
         "spawned_at": spawned_at,
         "tab": tab_id,
         "seats": seats,
@@ -809,7 +1206,18 @@ def drive_seat_standalone(seat: str, state: dict[str, Any], prompt: str, round_n
         cl_projects = Path.home() / ".claude" / "projects"
         has_session = cl_projects.exists() and any(cl_projects.rglob(f"{state['opus_session_id']}.jsonl"))
         flag = ["--resume", state["opus_session_id"]] if has_session else ["--session-id", state["opus_session_id"]]
-        argv = ["claude", *flag, "--model", "claude-opus-5-6[1m]", "--effort", "max", "--permission-mode", "plan", "-p"]
+        argv = [
+            "claude",
+            *flag,
+            "--model",
+            "claude-opus-5-6[1m]",
+            "--effort",
+            "max",
+            "--permission-mode",
+            "plan",
+            "--strict-mcp-config",
+            "-p",
+        ]
     elif seat == "astra":
         argv = ["codex", "exec", "--disable", "hooks", "-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="max"', "-s", "read-only", "-C", cwd, "-"]
     else:
@@ -1216,6 +1624,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_close = sub.add_parser("close", help="Close Summit tab and remove worker terminals")
     p_close.add_argument("--state-json", default=None, help="Optional inline state JSON (otherwise read from stdin)")
 
+    p_trust = sub.add_parser("ensure-trust", help="Pre-register folder trust for an owned workspace directory")
+    p_trust.add_argument("--cwd", default=None, help="Target workspace directory (defaults to current directory)")
+
     return p
 
 
@@ -1235,6 +1646,8 @@ def main() -> int:
             out = cmd_round(args)
         elif args.subcmd == "close":
             out = cmd_close(args)
+        elif args.subcmd == "ensure-trust":
+            out = ensure_workspace_trust(os.path.abspath(args.cwd or os.getcwd()))
         else:
             out = {"ok": False, "error": f"Unknown command: {args.subcmd}"}
             sys.stdout.write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")

@@ -26,6 +26,7 @@ class SummitCtlUnitTests(unittest.TestCase):
         self.assertIn("claude-opus-5-6[1m]", opus)
         self.assertEqual(opus[opus.index("--effort") + 1], "max")
         self.assertEqual(opus[opus.index("--permission-mode") + 1], "plan")
+        self.assertIn("--strict-mcp-config", opus)
 
         astra = ctl.build_seat_argv("astra", sid)
         self.assertIn("--no-daemon", astra)
@@ -324,6 +325,7 @@ CONFIDENCE: 9 — 단일 노드 기준
         self.assertTrue(res["ok"])
         self.assertIn("--session-id", captured_argv)
         self.assertIn("claude-opus-5-6[1m]", captured_argv)
+        self.assertIn("--strict-mcp-config", captured_argv)
         self.assertNotIn("--resume", captured_argv)
 
         # 3) Active Herdr window tab.new failure must raise instead of silently hiding workers in `hc run --bg`
@@ -350,6 +352,111 @@ CONFIDENCE: 9 — 단일 노드 기준
             c_out = ctl.cmd_close(argparse.Namespace(state_json=json.dumps(tab_state)))
         self.assertFalse(c_out["tab_closed"])
         self.assertFalse(c_out["closed"])
+
+    def test_ensure_workspace_trust_auto_registers_owned_workspaces_and_blocks_unsafe_dirs(self) -> None:
+        import os as _os
+
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td).resolve()
+            plat = _os.name
+            ws_root = home / "workspace"
+            new_repo = ws_root / "service-a" / "isolated-review"
+            downloads_dir = home / "Downloads" / "untrusted-repo"
+            new_repo.mkdir(parents=True)
+            downloads_dir.mkdir(parents=True)
+
+            ws_claude_key = ctl._claude_keys_for_dir(str(ws_root), str(ws_root), plat)[0]
+            new_claude_key = ctl._claude_keys_for_dir(str(new_repo), str(new_repo), plat)[0]
+            home_hdr = ctl._format_codex_project_header(str(home), plat)
+            ws_hdr = ctl._format_codex_project_header(str(ws_root), plat)
+            new_hdr = ctl._format_codex_project_header(str(new_repo), plat)
+
+            # Seed home-level trust + workspace root trust + TOML comments that must survive byte-for-byte
+            (home / ".claude.json").write_text(
+                json.dumps(
+                    {
+                        "hasCompletedOnboarding": True,
+                        "projects": {
+                            ws_claude_key: {"hasTrustDialogAccepted": True, "lastCost": 1.25},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            codex_dir = home / ".codex"
+            codex_dir.mkdir()
+            (codex_dir / "config.toml").write_text(
+                "# >>> Managed header comment <<<\ncheck_for_update_on_startup = false\n\n"
+                f'{home_hdr}\ntrust_level = "trusted"\n\n'
+                f'{ws_hdr}\ntrust_level = "trusted"\n',
+                encoding="utf-8",
+            )
+
+            # 1) Owned descendant inside ws_root is auto-registered in both Claude & Codex
+            res1 = ctl.ensure_workspace_trust(str(new_repo), home=home, env={}, platform_name=plat)
+            self.assertTrue(res1["trusted"])
+            self.assertTrue(res1["changed_claude"])
+            self.assertTrue(res1["changed_codex"])
+
+            cj = json.loads((home / ".claude.json").read_text(encoding="utf-8"))
+            self.assertTrue(cj["projects"][new_claude_key]["hasTrustDialogAccepted"])
+            self.assertEqual(cj["projects"][ws_claude_key]["lastCost"], 1.25)
+
+            cx_raw = (codex_dir / "config.toml").read_text(encoding="utf-8")
+            self.assertIn("# >>> Managed header comment <<<", cx_raw)
+            self.assertIn(new_hdr, cx_raw)
+
+            # 2) Second call is idempotent (zero disk writes)
+            res2 = ctl.ensure_workspace_trust(str(new_repo), home=home, env={}, platform_name=plat)
+            self.assertTrue(res2["trusted"])
+            self.assertFalse(res2["changed_claude"])
+            self.assertFalse(res2["changed_codex"])
+
+            # 3) Home itself, Downloads, random dir, and /tmp are strictly rejected even when $HOME was in config.toml
+            res_home = ctl.ensure_workspace_trust(str(home), home=home, env={}, platform_name=plat)
+            self.assertFalse(res_home["trusted"])
+            res_dl = ctl.ensure_workspace_trust(str(downloads_dir), home=home, env={}, platform_name=plat)
+            self.assertFalse(res_dl["trusted"])
+            res_other = ctl.ensure_workspace_trust(str(home / "untrusted-random"), home=home, env={}, platform_name=plat)
+            self.assertFalse(res_other["trusted"])
+            res_tmp = ctl.ensure_workspace_trust("/tmp/untrusted-ephemeral", home=Path("/Users/example"), env={}, platform_name="posix")
+            self.assertFalse(res_tmp["trusted"])
+
+    def test_ensure_workspace_trust_windows_drive_case_and_toml_literal_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td).resolve()
+            (home / ".claude.json").write_text(
+                json.dumps({"projects": {"D:/Work": {"hasTrustDialogAccepted": True}}}),
+                encoding="utf-8",
+            )
+            codex_dir = home / ".codex"
+            codex_dir.mkdir()
+            (codex_dir / "config.toml").write_text(
+                "[projects.'D:\\Work']\ntrust_level = \"trusted\"\n",
+                encoding="utf-8",
+            )
+
+            res = ctl.ensure_workspace_trust(
+                r"D:\Work\NewApp\review",
+                home=home,
+                env={},
+                platform_name="nt",
+            )
+            self.assertTrue(res["trusted"])
+            self.assertTrue(res["changed_claude"])
+            self.assertTrue(res["changed_codex"])
+
+            cj = json.loads((home / ".claude.json").read_text(encoding="utf-8"))
+            self.assertTrue(cj["projects"]["D:/Work/NewApp/review"]["hasTrustDialogAccepted"])
+            self.assertTrue(cj["projects"]["d:/Work/NewApp/review"]["hasTrustDialogAccepted"])
+
+            cx_raw = (codex_dir / "config.toml").read_text(encoding="utf-8")
+            self.assertIn("[projects.'D:\\Work\\NewApp\\review']", cx_raw)
+            self.assertIn("[projects.'d:\\work\\newapp\\review']", cx_raw)
+            if ctl.tomllib is not None:
+                parsed = ctl.tomllib.loads(cx_raw)
+                self.assertEqual(parsed["projects"][r"D:\Work\NewApp\review"]["trust_level"], "trusted")
+                self.assertEqual(parsed["projects"][r"d:\work\newapp\review"]["trust_level"], "trusted")
 
 
 import sys  # noqa: E402

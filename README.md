@@ -94,7 +94,7 @@ cd summit
 ./install.sh
 ```
 
-`install.sh`는 공용 스킬 허브(`~/.agents/skills/summit` — AGY · Codex · OMO 자동 인식)에 스킬을 설치하고, `~/.claude/skills/summit` 심볼릭 링크(Claude Code · Grok 자동 인식)를 연결한 뒤 9종 회귀 단위 테스트를 즉시 실행해 검증합니다.
+`install.sh`는 공용 스킬 허브(`~/.agents/skills/summit` — AGY · Codex · OMO 자동 인식)에 스킬을 설치하고, `~/.claude/skills/summit` 심볼릭 링크(Claude Code · Grok 자동 인식)를 연결한 뒤 11종 회귀 단위 테스트를 즉시 실행해 검증합니다.
 
 ### Windows (PowerShell) 원클릭 설치
 
@@ -115,8 +115,8 @@ summit/
 │   ├── protocol-and-prompts.md       # 1~3라운드 더블블라인드 & 1라운드 종료 서밋 프롬프트 규약
 │   └── execution-handoff.md          # W1 Neon / W2 Sol 추론 강도 매트릭스 · 바통 터치 · L1~L3 검수 규약
 ├── scripts/
-│   ├── summit_ctl.py                 # 3석 보드룸 제어 · JSONL 경계 파서 · 한글조사 마스킹 · 쌍대비교 집계기
-│   └── test_summit_ctl.py            # 9종 무파일 회귀 단위 테스트 스위트
+│   ├── summit_ctl.py                 # 3석 보드룸 제어 · 작업폴더 신뢰 선등록 · JSONL 파서 · 쌍대비교 집계기
+│   └── test_summit_ctl.py            # 11종 무파일 회귀 단위 테스트 스위트
 ├── docs/
 │   ├── index.html                    # 인터랙티브 HTML 시각 다이어그램 & 시나리오 시뮬레이터
 │   └── diagrams/                     # index.html에서 캡처한 2x Retina 아키텍처 다이어그램 4종

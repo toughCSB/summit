@@ -22,7 +22,7 @@ Never inherit ambient machine defaults (such as `~/.codex/config.toml` `danger-f
 | Priority | Worker | Interactive Herdr TUI Command (Default inside Herdr) | Non-Herdr Headless Fallback (Only outside Herdr) | Forbidden Flags / Modes |
 |---|---|---|---|---|
 | **1순위 (`W1`)** | **AGY Gemini 4 Neon** | `agy --model gemini-4-neon-<tier> --effort <tier> --mode accept-edits` | `agy --model gemini-4-neon-<tier> --effort <tier> --mode accept-edits --output-format text --print` | `--dangerously-skip-permissions`, `gemini-pro-orchestrator-neon`, `--effort none\|max` |
-| **2순위 (`W2`)** | **Codex Sol (`gpt-6.2-sol`)** | `codex --no-daemon --disable hooks -m gpt-6.2-sol -c 'model_reasoning_effort="<tier>"' -s workspace-write -a on-request -c check_for_update_on_startup=false` | `codex exec --disable hooks -m gpt-6.2-sol -c 'model_reasoning_effort="<tier>"' -s workspace-write -C "<WORKSPACE_DIR>" -` | `--dangerously-bypass-approvals-and-sandbox`, `danger-full-access`, `max`, `ultra` |
+| **2순위 (`W2`)** | **Codex Sol (`gpt-6.2-sol`)** | `codex --no-daemon --disable hooks -m gpt-6.2-sol -c 'model_reasoning_effort="<tier>"' -s workspace-write -a never -c check_for_update_on_startup=false` | `codex exec --disable hooks -m gpt-6.2-sol -c 'model_reasoning_effort="<tier>"' -s workspace-write -C "<WORKSPACE_DIR>" -` | `--dangerously-bypass-approvals-and-sandbox`, `danger-full-access`, `max`, `ultra` |
 
 ### Reasoning Effort Allocation Matrix
 
@@ -41,9 +41,10 @@ Never inherit ambient machine defaults (such as `~/.codex/config.toml` `danger-f
 
 1. **Handoff Packet fields** (`pumasi`-compatible schema, without invoking `pumasi`'s hidden runner):
    - `instruction` (goal & interface contract—no pre-written full code bodies), `files` (allowed write paths), `read_only` (context paths), `gates` (exact deterministic shell commands), `base_sha`, and `forbidden` (*"추가 에이전트·페인 생성 금지, `files` 외 수정 금지, 미승인 새 의존성·`git push`·PR·배포 금지"*).
-2. **Visible Herdr TUI execution**:
+2. **Visible Herdr TUI execution & zero-prompt workspace preparation**:
+   - When isolating parallel workers or an Exit-Summit review tree, always create a `git worktree` from the trusted repository (never a standalone `git clone` or directory copy) and run `summit_ctl.py ensure-trust --cwd "<DIR>"` whenever launching a worker in a newly created folder under an owned workspace root so folder-trust dialogs never block startup.
    - Inside Herdr (`HC_TERMINAL_ID` with open `herdr-app` window), spawn workers in a focus-preserving visible pane/tab (`herdr-app do tab.new` with `"focus": false` + focus restore if stolen, or `pane.split`), drive via `hc send --wait` → `hc wait` → `hc read`, and close only the temporary worker terminal/tab you created.
-   - If visible pane/tab creation fails, **stop and report**—never fall back to hidden execution. If a worker enters `blocked` on a permission prompt, notify the user which pane needs attention instead of answering on their behalf.
+   - If visible pane/tab creation fails, **stop and report**—never fall back to hidden execution. If a worker enters `blocked` on a genuine confirmation-boundary prompt, notify the user which pane needs attention instead of answering on their behalf.
 3. **Assignment & Mechanical `W1 → W2` Switch Rules (Hard cap: 3 total attempts per unit = `W1` max 2 → `W2` max 1)**:
    - **Default**: Single `W1` sequential execution. Run `W1 + W2` in parallel (max 2 concurrent) **only** when 2+ approved subtasks have strictly disjoint `files`, disjoint dependencies, and independent `gates`.
    - **Switch `W1 → W2` when**:

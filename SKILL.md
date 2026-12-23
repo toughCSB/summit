@@ -18,12 +18,12 @@ Run a **host-agnostic, double-blind consensus summit (정상회담)** across thr
 | Role | Seat / Priority | Model & Reasoning Effort | CLI & Isolation Mode |
 |---|---|---|---|
 | **Summit Seat** | `carbon` | **Gemini 4 Carbon (`high`)** | `agy --model gemini-4-carbon-high --effort high --mode plan` |
-| **Summit Seat** | `opus` | **Claude Opus 5.6 (`max`)** | `claude --session-id <uuid> --model claude-opus-5-6[1m] --effort max --permission-mode plan` |
+| **Summit Seat** | `opus` | **Claude Opus 5.6 (`max`)** | `claude --session-id <uuid> --model claude-opus-5-6[1m] --effort max --permission-mode plan --strict-mcp-config` |
 | **Summit Seat** | `astra` | **Codex GPT-6.3-Astra (`max`)** | `codex --no-daemon --disable hooks -m gpt-6.3-astra -c model_reasoning_effort="max" -s read-only -a never -c check_for_update_on_startup=false` |
 | **Worker 1순위** | `W1` *(post-approval)* | **AGY Gemini 4 Neon (`medium` default / `high` complex / `xhigh` retry cap)** | `agy --model gemini-4-neon-<tier> --effort <tier> --mode accept-edits` |
-| **Worker 2순위** | `W2` *(fallback / 2nd slot)* | **Codex Sol `gpt-6.2-sol` (`medium` default / `high` complex / `xhigh` retry cap)** | `codex --no-daemon --disable hooks -m gpt-6.2-sol -c 'model_reasoning_effort="<tier>"' -s workspace-write -a on-request -c check_for_update_on_startup=false` |
+| **Worker 2순위** | `W2` *(fallback / 2nd slot)* | **Codex Sol `gpt-6.2-sol` (`medium` default / `high` complex / `xhigh` retry cap)** | `codex --no-daemon --disable hooks -m gpt-6.2-sol -c 'model_reasoning_effort="<tier>"' -s workspace-write -a never -c check_for_update_on_startup=false` |
 
-All three Summit seats inspect real workspace files, git history, and configs in **read-only / plan mode**. Inside Herdr, `scripts/summit_ctl.py` opens a background **3-column Summit Boardroom tab** (`focus: false`, restores user focus if stolen; fails closed instead of hiding workers if visible tab creation fails) and keeps the three TUIs alive across rounds.
+All three Summit seats inspect real workspace files, git history, and configs in **read-only / plan mode**. Inside Herdr, `scripts/summit_ctl.py` pre-registers folder trust when `--cwd` lies inside an owned workspace root, opens a background **3-column Summit Boardroom tab** (`focus: false`, restores user focus if stolen; fails closed instead of hiding workers if visible tab creation fails), and keeps the three TUIs alive across rounds. Whenever an isolated checkout is needed for parallel workers or Exit-Summit review, always use `git worktree add` (never a standalone `git clone` copy) so folder trust and git metadata inherit cleanly.
 
 ## Hard Guardrails
 
